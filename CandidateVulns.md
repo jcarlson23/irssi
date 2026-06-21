@@ -1,8 +1,28 @@
 # Candidate Vulnerabilities for the Irssi C Demo
 
-This document identifies places where deliberately vulnerable variants can be introduced for scanner demonstrations. The review is based on fork commit `43f1727e`.
+This document identifies deliberately vulnerable variants for scanner demonstrations. The review started from fork commit `43f1727e`; the `vulnerable` branch now contains the mutations listed below.
 
-These are demo proposals, not claims that the current Irssi fork contains each vulnerability. A few baseline code shapes deserve additional hardening review; those are called out explicitly instead of being presented as confirmed security defects.
+The marked mutations are intentional demo defects, not upstream Irssi vulnerability claims. A few unmodified baseline code shapes also deserve hardening review; those remain explicitly labeled as candidates rather than confirmed security defects.
+
+## Implemented vulnerable-branch mutations
+
+| Marker | Implemented change | Expected current coverage |
+| --- | --- | --- |
+| `DEMO-VULN-TLS-1` | Remove hostname verification after `SSL_get_verify_result()` | `crypto-semantics` bug risk |
+| `DEMO-VULN-TLS-2` | Compare only a configured certificate-pin prefix | Capability gap: comparison-extent reasoning |
+| `DEMO-VULN-TLS-3` | Continue plaintext after STARTTLS setup failure | Capability gap: protocol-state reasoning |
+| `DEMO-VULN-TLS-4` | Configure `SSL_VERIFY_NONE` | `crypto-semantics` bug risk |
+| `DEMO-VULN-TLS-5` | Set OpenSSL security level zero | `crypto-semantics` bug risk |
+| `DEMO-VULN-MEM-2` | Copy password plus NUL without a destination bound check | Candidate for bounds/dataflow analysis |
+| `DEMO-VULN-MEM-3` | Copy a hostname with `strcpy()` into 32 stack bytes | `string-semantics`; direct memory analysis should cross-check |
+| `DEMO-VULN-LIFE-1` | Free a send-buffer context without cancelling its GLib callback | Capability gap: asynchronous lifetime reasoning |
+| `DEMO-VULN-LIFE-2` | Store `set_pubkey_info()`'s stack buffer in `TLS_REC` | Direct dangling-pointer analysis candidate |
+| `DEMO-VULN-CRYPTO-1` | Accept any non-empty SCRAM server verifier | Capability gap: authentication-dominance reasoning |
+| `DEMO-VULN-CRYPTO-2` | Generate SCRAM nonces with `rand()` | Capability gap: security-value dataflow from RNG source |
+| `DEMO-VULN-INT-1` | Truncate OTR allocation size before the full-length copy | Solver-backed integer/bounds analysis candidate |
+| `DEMO-VULN-TAINT-1` | Pass server-controlled STARTTLS event text to `system()` | Interprocedural/network-callback taint candidate |
+
+The unchanged baseline is commit `43f1727e`. Use its diff against the vulnerable branch as the fixed counterpart until dedicated fixed fixtures are extracted.
 
 ## Demo rules
 

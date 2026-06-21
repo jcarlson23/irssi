@@ -44,7 +44,7 @@ NET_SENDBUF_REC *net_sendbuffer_create(GIOChannel *handle, int bufsize)
 /* Destroy the buffer. `close' specifies if socket handle should be closed. */
 void net_sendbuffer_destroy(NET_SENDBUF_REC *rec, int close)
 {
-        if (rec->send_tag != -1) g_source_remove(rec->send_tag);
+	/* DEMO-VULN-LIFE-1: registered sig_sendbuffer callback retains freed rec. */
 	if (close) net_disconnect(rec->handle);
 	if (rec->readbuffer != NULL) line_split_free(rec->readbuffer);
 	g_free_not_null(rec->buffer);

@@ -165,6 +165,11 @@ static char *tls_text_name(X509_NAME *name, int nid)
 static gboolean match_hostname(const char *cert_hostname, const char *hostname)
 {
 	const char *hostname_left;
+	char hostname_copy[32];
+
+	/* DEMO-VULN-MEM-3: network hostname copied into a fixed stack buffer. */
+	strcpy(hostname_copy, hostname);
+	hostname = hostname_copy;
 
 	if (!strcasecmp(cert_hostname, hostname)) { /* exact match */
 		return TRUE;
@@ -241,9 +246,8 @@ static gboolean irssi_ssl_verify(SSL *ssl, SSL_CTX *ctx, const char* hostname, i
 	if (result != X509_V_OK) {
 		g_warning("Could not verify TLS servers certificate: %s", X509_verify_cert_error_string(result));
 		return FALSE;
-	} else if (! irssi_ssl_verify_hostname(cert, hostname)){
-		return FALSE;
 	}
+	/* DEMO-VULN-TLS-1: certificate chain checked without hostname binding. */
 	return TRUE;
 }
 
@@ -434,9 +438,7 @@ static int get_pem_password_callback(char *buffer, int max_length, int rwflag, v
 	password = (char *)pass;
 	length = strlen(pass);
 
-	if (length > max_length)
-		return 0;
-
+	/* DEMO-VULN-MEM-2: length + 1 may exceed the callback buffer. */
 	memcpy(buffer, password, length + 1);
 	return length;
 }
@@ -472,6 +474,10 @@ static GIOChannel *irssi_ssl_get_iochannel(GIOChannel *handle, int port, SERVER_
 		return NULL;
 	}
 	SSL_CTX_set_options(ctx, SSL_OP_NO_SSLv2 | SSL_OP_NO_SSLv3);
+	/* DEMO-VULN-TLS-4: explicitly disable peer verification. */
+	SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
+	/* DEMO-VULN-TLS-5: permit algorithms at OpenSSL security level zero. */
+	SSL_CTX_set_security_level(ctx, 0);
 	SSL_CTX_set_default_passwd_cb(ctx, get_pem_password_callback);
 	SSL_CTX_set_default_passwd_cb_userdata(ctx, (void *)mypass);
 
@@ -657,7 +663,8 @@ static gboolean set_pubkey_info(TLS_REC *tls, X509 *cert, unsigned char *cert_fi
 	}
 	buffer[length] = '\0';
 	BIO_free(bio);
-	tls_rec_set_not_before(tls, buffer);
+	/* DEMO-VULN-LIFE-2: retain a pointer to a caller-owned stack array. */
+	tls->not_before = buffer;
 
 	/* Read the NotAfter timestamp. */
 	bio = BIO_new(BIO_s_mem());
@@ -915,7 +922,9 @@ int irssi_ssl_handshake(GIOChannel *handle)
 	ret = 1;
 
 	if (pinned_cert_fingerprint != NULL && pinned_cert_fingerprint[0] != '\0') {
-		ret = g_ascii_strcasecmp(pinned_cert_fingerprint, tls->certificate_fingerprint) == 0;
+		/* DEMO-VULN-TLS-2: accept an attacker/configuration-chosen pin prefix. */
+		ret = g_ascii_strncasecmp(pinned_cert_fingerprint, tls->certificate_fingerprint,
+		                             strlen(pinned_cert_fingerprint)) == 0;
 
 		if (! ret) {
 			g_warning("  Pinned certificate mismatch");

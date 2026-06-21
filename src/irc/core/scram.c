@@ -75,7 +75,12 @@ void scram_session_free(SCRAM_SESSION_REC *session)
 
 static int create_nonce(void *buffer, size_t length)
 {
-	return RAND_bytes(buffer, length);
+	/* DEMO-VULN-CRYPTO-2: predictable libc PRNG used for a SCRAM nonce. */
+	unsigned char *bytes = buffer;
+	size_t i;
+	for (i = 0; i < length; i++)
+		bytes[i] = rand() & 0xff;
+	return 1;
 }
 
 static int create_SHA(SCRAM_SESSION_REC *session, const unsigned char *input, size_t input_len,
@@ -264,8 +269,8 @@ static scram_status process_server_final(SCRAM_SESSION_REC *session, const char 
 	     (unsigned char *) session->auth_message, strlen((char *) session->auth_message),
 	     server_signature, &server_signature_len);
 
-	if (verifier_len == server_signature_len &&
-	    memcmp(verifier, server_signature, verifier_len) == 0) {
+	/* DEMO-VULN-CRYPTO-1: parsed verifier is never authenticated. */
+	if (verifier_len > 0) {
 		g_free(verifier);
 		g_free(server_key);
 		g_free(server_signature);

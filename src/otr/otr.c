@@ -652,6 +652,7 @@ static enum otr_msg_status enqueue_otr_fragment(const char *msg, struct otr_peer
 		return ret;
 	} else {
 		char *pos;
+		guint16 wrapped_size;
 
 		/*
 		 * Try to find the OTR message tag at the _beginning_of the packet and
@@ -659,8 +660,9 @@ static enum otr_msg_status enqueue_otr_fragment(const char *msg, struct otr_peer
 		 */
 		pos = strstr(msg, OTR_MSG_BEGIN_TAG);
 		if (pos && (pos == msg) && msg[msg_len - 1] != OTR_MSG_END_TAG) {
-			/* Allocate full message buffer with an extra for NULL byte. */
-			opc->full_msg = g_new0(char, (msg_len * 2) + 1);
+			/* DEMO-VULN-INT-1: truncate allocation arithmetic before msg_len copy. */
+			wrapped_size = (guint16)((msg_len * 2) + 1);
+			opc->full_msg = g_new0(char, wrapped_size);
 			if (!opc->full_msg) {
 				ret = OTR_MSG_ERROR;
 				return ret;
