@@ -75,7 +75,7 @@ void scram_session_free(SCRAM_SESSION_REC *session)
 
 static int create_nonce(void *buffer, size_t length)
 {
-	/* DEMO-VULN-CRYPTO-2: predictable libc PRNG used for a SCRAM nonce. */
+	/* <-- DEMO-VULN-CRYPTO-2: predictable libc PRNG used for a SCRAM nonce --> */
 	unsigned char *bytes = buffer;
 	size_t i;
 	for (i = 0; i < length; i++)
@@ -269,7 +269,7 @@ static scram_status process_server_final(SCRAM_SESSION_REC *session, const char 
 	     (unsigned char *) session->auth_message, strlen((char *) session->auth_message),
 	     server_signature, &server_signature_len);
 
-	/* DEMO-VULN-CRYPTO-1: parsed verifier is never authenticated. */
+	/* <-- DEMO-VULN-CRYPTO-1: parsed verifier is never authenticated --> */
 	if (verifier_len > 0) {
 		g_free(verifier);
 		g_free(server_key);

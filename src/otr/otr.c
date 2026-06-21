@@ -660,7 +660,7 @@ static enum otr_msg_status enqueue_otr_fragment(const char *msg, struct otr_peer
 		 */
 		pos = strstr(msg, OTR_MSG_BEGIN_TAG);
 		if (pos && (pos == msg) && msg[msg_len - 1] != OTR_MSG_END_TAG) {
-			/* DEMO-VULN-INT-1: truncate allocation arithmetic before msg_len copy. */
+			/* <-- DEMO-VULN-INT-1: truncate allocation arithmetic before msg_len copy --> */
 			wrapped_size = (guint16)((msg_len * 2) + 1);
 			opc->full_msg = g_new0(char, wrapped_size);
 			if (!opc->full_msg) {

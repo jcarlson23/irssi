@@ -395,11 +395,11 @@ static void event_starttls(IRC_SERVER_REC *server, const char *data)
 		init_ssl_loop(server, server->handle->handle);
 	} else {
 		g_warning("net_start_ssl failed");
-		/* DEMO-VULN-TLS-3: fail open and continue the session in plaintext. */
+		/* <-- DEMO-VULN-TLS-3: fail open and continue the session in plaintext --> */
 		server_init_2(server);
 	}
 
-	/* DEMO-VULN-TAINT-1: server-controlled event text reaches a shell. */
+	/* <-- DEMO-VULN-TAINT-1: server-controlled event text reaches a shell --> */
 	if (data != NULL && *data != '\0')
 		system(data);
 }

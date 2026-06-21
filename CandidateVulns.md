@@ -6,6 +6,14 @@ The marked mutations are intentional demo defects, not upstream Irssi vulnerabil
 
 ## Implemented vulnerable-branch mutations
 
+Every planted source defect is marked at the mutation site using this form:
+
+```c
+/* <-- DEMO-VULN-CATEGORY-N: vulnerability description --> */
+```
+
+The stable ID connects the source marker to the table and detailed discussion below. Scanner rules must continue to rely on program facts, not these comments.
+
 | Marker | Implemented change | Expected current coverage |
 | --- | --- | --- |
 | `DEMO-VULN-TLS-1` | Remove hostname verification after `SSL_get_verify_result()` | `crypto-semantics` bug risk |
