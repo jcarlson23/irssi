@@ -72,3 +72,12 @@ GitHub pull requests.
 
 You can also contact the Irssi developers in
 [#irssi](https://irssi.org/support/irc/) on irc.libera.chat.
+
+## Local Analysis Notes
+
+This checked-in copy is also used as the C application demo target for the
+repository. Local analysis notes live beside this README:
+
+- [CandidateVulns.md](/Users/jcarlson/Projects/logic-smasher/ninja-rz-logic/examples/cpp/irssi/CandidateVulns.md) tracks planted demonstration vulnerabilities and known gaps.
+- [CandidateDesigns.md](/Users/jcarlson/Projects/logic-smasher/ninja-rz-logic/examples/cpp/irssi/CandidateDesigns.md) catalogs source-backed positive design candidates.
+- [DesignDetection.md](/Users/jcarlson/Projects/logic-smasher/ninja-rz-logic/examples/cpp/irssi/DesignDetection.md) records which design candidates are currently detected and where the detectors still need to generalize.

@@ -1,0 +1,272 @@
+# Irssi Design Detection
+
+This document tracks how the Irssi positive-design candidates are currently
+detected. `CandidateDesigns.md` describes the source-backed design targets.
+This file describes the implemented recognition rules, the explanation each
+finding gives, and the places where the detector is still too narrow or needs
+more general facts.
+
+The current concert run scans these Irssi sources:
+
+- `src/core/network-openssl.c`
+- `src/core/net-sendbuffer.c`
+- `src/core/signals.c`
+- `src/core/commands.c`
+- `src/irc/core/irc-core.c`
+- `src/irc/core/sasl.c`
+
+## Current Status
+
+| Candidate | Current workflow | Report predicate | Status |
+| --- | --- | --- | --- |
+| DESIGN-1: checked C record inheritance | None | none | Pending |
+| DESIGN-2: protocol factory plus strategy table | `analysis-workflows/c-interface.json` | `registered_c_interface_table(...)` | Implemented for table population and registration; indirect consumers are partial |
+| DESIGN-3: mutation-safe Observer/Event Bus | `analysis-workflows/callback-lifecycle.json` | `observer_deferred_removal_during_dispatch(...)` | Implemented for deferred removal during signal dispatch |
+| DESIGN-4: symmetric lifecycle registration | `analysis-workflows/callback-lifecycle.json` | `module_lifecycle_registration_symmetric(...)` | Implemented for configured registration/removal families |
+| DESIGN-5: cancel async work before context destruction | `analysis-workflows/callback-lifecycle.json` | `callback_cancelled_before_context_destruction(...)` | Implemented for the safe baseline and contrasted with the planted risk |
+| DESIGN-6: reference-counted deferred destruction | None | none | Pending |
+| DESIGN-7: command registry and dispatch | `analysis-workflows/c-command.json` | `registered_command_registry(...)` | Implemented |
+| DESIGN-8: bounded incremental protocol assembly | `analysis-workflows/c-protocol-state.json` | `bounded_incremental_protocol_assembly(...)` | Implemented |
+| DESIGN-9: layered protocol/frontend architecture | None | none | Deferred opt-in project-policy rule |
+
+The concert worker includes the implemented design workflows and the summary
+reader separates current positive design features from current vulnerabilities.
+Current vulnerabilities are red, current positive design features are green,
+and both groups remain priority sorted.
+
+## Implemented Detectors
+
+### DESIGN-2: Protocol Factory And Strategy Table
+
+Rule pack: `logic-packs/c-interface`.
+
+Primary finding:
+
+```text
+registered_c_interface_table(irc_core_init,'CHAT_PROTOCOL_REC',rec,chat_protocol_register,7,2)
+```
+
+The detector looks for a record variable populated with multiple function
+pointer assignments and then passed to a configured registration API. Corpus
+contracts identify `g_new0` as C record allocation, `chat_protocol_register` as
+an interface registration API, and `CHAT_PROTOCOL_REC` fields as factory or
+strategy slots.
+
+The finding explains that `irc_core_init()` builds a concrete implementation of
+the `CHAT_PROTOCOL_REC` interface and registers it with the core protocol
+registry. The factory and strategy counts are included so the report does not
+collapse the pattern into a single callback assignment.
+
+Generalization notes:
+
+- Good: the rule is driven by semantic contracts and function-pointer field
+  assignments, not only by Irssi names.
+- Too narrow: the Irssi source tag and field-role contracts are hand-authored.
+- Partial: the current positive finding proves population and registration, but
+  does not fully resolve later table lookup and indirect calls through the
+  retrieved table.
+- Next generalization step: infer interface roles from record layout and
+  call/return behavior, then join registered implementations to indirect
+  consumers.
+
+### DESIGN-3: Mutation-Safe Observer Dispatch
+
+Rule pack: `logic-packs/callback-lifecycle`.
+
+Primary finding:
+
+```text
+observer_deferred_removal_during_dispatch(signal_remove_func,signal_emit_real,signal_hooks_clean)
+```
+
+The detector looks for a removal API that does not immediately free a callback
+node during active dispatch, a dispatch loop that skips removed callbacks, and a
+cleanup path that reclaims deferred removals after the dispatch boundary.
+
+The finding explains that `signal_remove_func()` defers destructive removal
+while `signal_emit_real()` is walking the hook list, and that
+`signal_hooks_clean()` performs the later reclamation. This is reported as the
+mutation-safety part of Observer, not as a blanket claim that every signal use
+is safe.
+
+Generalization notes:
+
+- Good: the rule recognizes deferred removal as a structural dispatch invariant.
+- Too narrow: the current Irssi proof is helped by project contracts for
+  `remove_count`, active emission, and signal cleanup behavior.
+- Partial: ordered insertion by priority is extracted through callback facts,
+  but a separate "ordered observer" design finding has not been split out.
+- Next generalization step: support stable-snapshot iteration and copy-on-write
+  observer lists as equivalent mutation-safe shapes.
+
+### DESIGN-4: Symmetric Lifecycle Registration
+
+Rule pack: `logic-packs/callback-lifecycle`.
+
+Primary finding shape:
+
+```text
+module_lifecycle_registration_symmetric(RegisterApi,RemoveApi,RegisterIdApi,RemoveIdApi,CallbackSlot,ContextSlot)
+```
+
+One Irssi finding is:
+
+```text
+module_lifecycle_registration_symmetric(signal_add_full,signal_remove_full,signal_add_full_id,signal_remove_id,func,user_data)
+```
+
+The detector models registration APIs and removal APIs as retained-resource
+families. It compares normalized registration identity across lifecycle pairs,
+including callback and context roles when those roles are known.
+
+The finding explains that a module can register callbacks with the signal
+subsystem and later remove the same retained resource through the matching
+removal family. The concert also aggregates this shape for the SASL callback
+lifecycle when `src/irc/core/sasl.c` participates in the run.
+
+Generalization notes:
+
+- Good: the rule is based on acquire/release API contracts rather than only
+  `_init` and `_deinit` names.
+- Too narrow: current lifecycle association is still mostly local to configured
+  families and observed registration/removal shapes.
+- Partial: the positive symmetry finding exists, but the negative mismatch or
+  missing-teardown detector is not yet implemented.
+- Next generalization step: compare resource identity across module lifecycle
+  functions using ownership facts, call graph context, and normalized key data.
+
+### DESIGN-5: Cancellation Before Callback Context Destruction
+
+Rule pack: `logic-packs/callback-lifecycle`.
+
+Primary positive finding:
+
+```text
+callback_cancelled_before_context_destruction(...)
+```
+
+The detector treats event-loop registration as a retained reference from a
+source tag to a callback and callback context. It connects the returned tag to a
+cancellation API and requires cancellation to occur before destruction of the
+context object.
+
+The finding explains the safe baseline shape for `net_sendbuffer_destroy()`:
+the active `send_tag` is removed before `rec` is freed. The same facts also
+produce the planted callback-after-free risk when the current vulnerable branch
+destroys `rec` while the source tag remains registered.
+
+Generalization notes:
+
+- Good: one fact family produces both the bug risk and the positive safe
+  teardown outcome.
+- Too narrow: API contracts currently cover the GLib-shaped source-tag
+  lifecycle needed by Irssi.
+- Next generalization step: model one-shot callbacks, implicit cancellation by
+  owner destruction, and callee-performed cancellation without requiring local
+  spelling of the cancel call.
+
+### DESIGN-7: Command Registry And Dispatch
+
+Rule pack: `logic-packs/c-command`.
+
+Primary finding:
+
+```text
+registered_command_registry(command_bind_full,command_unbind_full,parse_command,'rec->cmd','cb->func')
+```
+
+The detector requires stored command keys, stored callback metadata,
+registration, unregister, and an indirect dispatch path. It rejects a pure
+parser shape unless behavior is retained and later dispatched indirectly.
+
+The finding explains that `command_bind_full()` registers command behavior,
+`command_unbind_full()` removes matching behavior, and `parse_command()` routes
+textual command input to the stored callback function.
+
+Generalization notes:
+
+- Good: the rule looks for registry-backed behavior selection, not a C++ Command
+  class or a large branch table.
+- Too narrow: key and callback slots are currently supplied by project facts
+  such as `rec->cmd` and `cb->func`.
+- Next generalization step: infer key/callback roles from field assignments,
+  lookup predicates, and the eventual indirect call.
+
+### DESIGN-8: Bounded Incremental Protocol Assembly
+
+Rule pack: `logic-packs/c-protocol-state`.
+
+Primary finding:
+
+```text
+bounded_incremental_protocol_assembly(sasl_reassemble_incoming,'server->sasl_buffer',enc_req,'AUTHENTICATE_MAX_SIZE','AUTHENTICATE_CHUNK_SIZE',g_base64_decode_step)
+```
+
+The detector looks for persistent protocol state, append or creation of a larger
+accumulator, a maximum accumulated-length guard, an oversized reject/free path,
+a partial-retention path, and a complete decode/free path.
+
+The finding explains that `sasl_reassemble_incoming()` keeps fragmented SASL
+payloads in `server->sasl_buffer`, rejects accumulated input above
+`AUTHENTICATE_MAX_SIZE`, retains only incomplete chunks, and decodes complete
+payloads through `g_base64_decode_step`.
+
+Generalization notes:
+
+- Good: the rule distinguishes accumulated length from per-fragment length.
+- Too narrow: the Irssi proof uses project facts for the state slot, chunk
+  bound, max bound, and decode API.
+- Partial: timeout and cancellation of stalled protocol state are not yet part
+  of the positive finding.
+- Next generalization step: infer persistent accumulator identity and bounds
+  from assignments and length expressions, then reuse the same facts for BIO,
+  password, and OTR extent checks.
+
+## Pending Detectors
+
+### DESIGN-1: Checked C Record Inheritance
+
+Needed facts:
+
+- preprocessor-aware record layout and common-prefix fragments;
+- discriminator fields and checked-cast helpers;
+- dominance or tested-result evidence before derived-field dereference.
+
+Main risk of overspecialization: treating Irssi's macro names as the design.
+The general detector should prove "prefix-compatible record plus discriminator
+checked before use" and only use macro names as optional evidence.
+
+### DESIGN-6: Reference-Counted Deferred Destruction
+
+Needed facts:
+
+- increment and decrement operations on the same object count;
+- nonzero early return before final destruction;
+- zero-transition cleanup path;
+- callback or re-entrant use region bracketed by a retained reference.
+
+Main risk of overspecialization: accepting an integer named `refcount`. The rule
+must require count mutation, zero-transition behavior, and concrete cleanup.
+
+### DESIGN-9: Layered Protocol/Frontend Architecture
+
+Needed facts:
+
+- project-wide include, call, type-reference, and link-target graph;
+- explicit layer policy describing allowed and forbidden directions;
+- recognition of event or interface boundaries as permitted inversion points.
+
+Main risk of overspecialization: inferring policy from directory names. This
+should remain opt-in and configured, because dependency direction is a project
+architecture decision.
+
+## Generalization Checklist
+
+For each new design detector:
+
+- prefer API/project contracts for semantic roles over function-name matching;
+- keep bug-risk and design-strength outcomes separate even when they share facts;
+- require the defining invariant, not just the pattern's vocabulary;
+- add a renamed non-Irssi fixture to catch accidental name coupling;
+- carry supporting facts into reports so the explanation names the proved
+  invariant and the source evidence behind it.
