@@ -19,7 +19,7 @@ The current concert run scans these Irssi sources:
 
 | Candidate | Current workflow | Report predicate | Status |
 | --- | --- | --- | --- |
-| DESIGN-1: checked C record inheritance | None | none | Pending |
+| DESIGN-1: checked C record inheritance | `analysis-workflows/c-record-inheritance.json` | `checked_c_record_downcast(...)` | Implemented for checked-cast macro assignment and guard-macro use; record-prefix layout is still corpus-backed |
 | DESIGN-2: protocol factory plus strategy table | `analysis-workflows/c-interface.json` | `registered_c_interface_table(...)` | Implemented for table population and registration; indirect consumers are partial |
 | DESIGN-3: mutation-safe Observer/Event Bus | `analysis-workflows/callback-lifecycle.json` | `observer_deferred_removal_during_dispatch(...)` | Implemented for deferred removal during signal dispatch |
 | DESIGN-4: symmetric lifecycle registration | `analysis-workflows/callback-lifecycle.json` | `module_lifecycle_registration_symmetric(...)` | Implemented for configured registration/removal families |
@@ -35,6 +35,42 @@ Current vulnerabilities are red, current positive design features are green,
 and both groups remain priority sorted.
 
 ## Implemented Detectors
+
+### DESIGN-1: Checked C Record Inheritance
+
+Rule pack: `logic-packs/c-record-inheritance`.
+
+Primary finding:
+
+```text
+checked_c_record_downcast(sig_sasl_over,'SERVER_REC','IRC_SERVER_REC','IS_IRC_SERVER',server,server,chat_type)
+```
+
+The detector combines project contracts for C prefix-record inheritance with
+target evidence that a checked cast or guard macro protects derived-record use.
+For Irssi, the corpus states that `IRC_SERVER_REC` has the `SERVER_REC` prefix
+fragment, that `IRC_SERVER` checks the `chat_type` discriminator through
+`chat_protocol_check_cast`, and that `IS_IRC_SERVER` is the corresponding guard
+macro.
+
+The concert finding explains that `sig_sasl_over()` checks `IS_IRC_SERVER(server)`
+before using IRC-specific server fields. A separate regression also covers the
+direct assignment shape `ircserver = IRC_SERVER(server)`, followed by a non-null
+guard and derived-field use in `src/irc/core/irc-servers.c`.
+
+Generalization notes:
+
+- Good: the detector requires a prefix-record relation, a discriminator-backed
+  checked-cast contract, a target guard or checked-cast assignment, and later
+  derived-field use.
+- Too narrow: Irssi's prefix layout and macro semantics are currently supplied
+  by project contracts rather than inferred from `#include` fragments and macro
+  expansion.
+- Partial: the rule reports safe checked use; it does not yet report unchecked
+  or wrong-discriminator downcast risks.
+- Next generalization step: extract common-prefix record layout from headers,
+  preserve `offsetof`/macro expansion evidence, and connect checked-cast result
+  tests to arbitrary derived-field dereferences.
 
 ### DESIGN-2: Protocol Factory And Strategy Table
 
@@ -223,18 +259,6 @@ Generalization notes:
   password, and OTR extent checks.
 
 ## Pending Detectors
-
-### DESIGN-1: Checked C Record Inheritance
-
-Needed facts:
-
-- preprocessor-aware record layout and common-prefix fragments;
-- discriminator fields and checked-cast helpers;
-- dominance or tested-result evidence before derived-field dereference.
-
-Main risk of overspecialization: treating Irssi's macro names as the design.
-The general detector should prove "prefix-compatible record plus discriminator
-checked before use" and only use macro names as optional evidence.
 
 ### DESIGN-6: Reference-Counted Deferred Destruction
 
