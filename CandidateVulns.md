@@ -17,18 +17,18 @@ The stable ID connects the source marker to the table and detailed discussion be
 | Marker | Implemented change | Expected current coverage |
 | --- | --- | --- |
 | `DEMO-VULN-TLS-1` | Remove hostname verification after `SSL_get_verify_result()` | `crypto-semantics` bug risk |
-| `DEMO-VULN-TLS-2` | Compare only a configured certificate-pin prefix | Capability gap: comparison-extent reasoning |
-| `DEMO-VULN-TLS-3` | Continue plaintext after STARTTLS setup failure | Capability gap: protocol-state reasoning |
+| `DEMO-VULN-TLS-2` | Compare only a configured certificate-pin prefix | `crypto-semantics` bug risk |
+| `DEMO-VULN-TLS-3` | Continue plaintext after STARTTLS setup failure | `crypto-semantics` bug risk |
 | `DEMO-VULN-TLS-4` | Configure `SSL_VERIFY_NONE` | `crypto-semantics` bug risk |
 | `DEMO-VULN-TLS-5` | Set OpenSSL security level zero | `crypto-semantics` bug risk |
-| `DEMO-VULN-MEM-2` | Copy password plus NUL without a destination bound check | Candidate for bounds/dataflow analysis |
+| `DEMO-VULN-MEM-2` | Copy password plus NUL without a destination bound check | `crypto-semantics` bug risk, contract-backed by OpenSSL callback registration |
 | `DEMO-VULN-MEM-3` | Copy a hostname with `strcpy()` into 32 stack bytes | `string-semantics`; direct memory analysis should cross-check |
-| `DEMO-VULN-LIFE-1` | Free a send-buffer context without cancelling its GLib callback | Capability gap: asynchronous lifetime reasoning |
+| `DEMO-VULN-LIFE-1` | Free a send-buffer context without cancelling its GLib callback | `callback-lifecycle` bug risk |
 | `DEMO-VULN-LIFE-2` | Store `set_pubkey_info()`'s stack buffer in `TLS_REC` | Direct dangling-pointer analysis candidate |
-| `DEMO-VULN-CRYPTO-1` | Accept any non-empty SCRAM server verifier | Capability gap: authentication-dominance reasoning |
-| `DEMO-VULN-CRYPTO-2` | Generate SCRAM nonces with `rand()` | Capability gap: security-value dataflow from RNG source |
-| `DEMO-VULN-INT-1` | Truncate OTR allocation size before the full-length copy | Solver-backed integer/bounds analysis candidate |
-| `DEMO-VULN-TAINT-1` | Pass server-controlled STARTTLS event text to `system()` | Interprocedural/network-callback taint candidate |
+| `DEMO-VULN-CRYPTO-1` | Accept any non-empty SCRAM server verifier | `crypto-semantics` bug risk |
+| `DEMO-VULN-CRYPTO-2` | Generate SCRAM nonces with `rand()` | `crypto-semantics` bug risk |
+| `DEMO-VULN-INT-1` | Truncate OTR allocation size before the full-length copy | `c-allocation-arithmetic` bug risk |
+| `DEMO-VULN-TAINT-1` | Pass server-controlled STARTTLS event text to `system()` | `linux-userspace` callback-parameter taint bug risk |
 
 The unchanged baseline is commit `43f1727e`. Use its diff against the vulnerable branch as the fixed counterpart until dedicated fixed fixtures are extracted.
 
@@ -195,7 +195,7 @@ For an unambiguous demo, make the vulnerable variant copy when `length >= max_le
 
 Scanner objective: prove `copy_size = length + 1` and require `length + 1 <= destination_extent`.
 
-Baseline status: API-contract review candidate. Confirm OpenSSL's callback contract before describing the existing code as defective.
+Current coverage: `crypto-semantics` reports `pem_password_callback_unbounded_trailing_nul_copy(get_pem_password_callback,'SSL_CTX_set_default_passwd_cb',memcpy,'length + 1')` on the vulnerable branch. The rule is gated by the OpenSSL callback registration contract and callback parameter positions, not by the callback name.
 
 ### LIFE-2: retain a pointer to a caller's stack buffer
 
@@ -234,7 +234,7 @@ Fixed form: use checked addition/multiplication and reject a fragment sequence w
 
 Scanner objective: combine integer-overflow proof with allocation-size versus copy-size reasoning. Also test the empty-message access `msg[msg_len - 1]` separately.
 
-Baseline status: hardening/audit candidate; exploitability depends on upstream message-size constraints and allocator limits.
+Current coverage: `c-allocation-arithmetic` reports `truncated_allocation_size_before_copy(enqueue_otr_fragment,g_new0,wrapped_size,guint16,memcpy,msg_len)` on the vulnerable branch. The rule consumes preserved arithmetic/cast facts rather than matching expression text alone.
 
 ### CRYPTO-2: replace the SCRAM nonce RNG
 
@@ -245,6 +245,8 @@ Deliberate vulnerable change: replace `RAND_bytes(buffer, length)` with repeated
 Fixed/design-strength form: use `RAND_bytes()` and abort authentication unless it returns success.
 
 Scanner objective: recognize the nonce as a security-sensitive value, track its RNG source into the SCRAM first message, and distinguish checked cryptographic randomness from predictable or failed generation.
+
+Current coverage: `crypto-semantics` reports `scram_nonce_from_predictable_rng(create_nonce,rand,process_client_first,g_base64_encode)` on the vulnerable branch. The companion fixture `examples/cpp/openssl_scram_nonce_rng.c` checks both the predictable `rand()` risk and the checked `RAND_bytes()` design-strength form.
 
 ### NULL-1: dereference a missing decoded public key
 

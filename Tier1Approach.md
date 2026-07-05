@@ -265,7 +265,7 @@ Import: neutral interface/implementation/delegation concepts. Irssi extraction s
 1. Preserve arithmetic expression identity and widths for BIO/password/OTR cases.
 2. Add accumulated-length reasoning for SASL.
 3. Add the narrow STARTTLS state summary.
-4. Add RNG-source-to-security-value provenance.
+4. RNG-source-to-security-value provenance is complete for SCRAM client nonce generation: the workflow distinguishes predictable `rand()` from checked `RAND_bytes()`.
 
 ### P3: structural and project policy
 
